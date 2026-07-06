@@ -1,0 +1,74 @@
+{
+"browseract": {
+    "api_base": "https://api.browseract.com/v2/workflow",
+    "workflow_id_default": 105485178536581711,
+    "workflow_ids": {
+      "airbnb": null,
+      "booking": null,
+      "expedia": null,
+      "vrbo": null
+    },
+    "poll_interval_sec": 5,
+    "max_wait_sec": 600,
+    "max_concurrent_tasks": 20,
+    "retry_wait_sec": 20
+  },
+  "defaults": {
+    "adults": 2,
+    "currency": "USD"
+  },
+  "otas": {
+    "booking_url": "https://www.booking.com/hotel/id/the-pala-ubud-by-elite-havens.html",
+    "expedia_url": "https://www.expedia.com/Ubud-Hotels-The-Pala-Ubud-By-Elite-Havens.h101978005.Hotel-Information"
+  },
+  "villas": [
+    {
+      "name": "Villa Agung",
+      "keywords": ["agung"],
+      "airbnb": [{"label": "5BR", "id": "1079433825299521010"}],
+      "vrbo": "4957479",
+      "room_name": "Villa Agung"
+    },
+    {
+      "name": "Villa Batur",
+      "keywords": ["batur"],
+      "airbnb": [{"label": "2BR", "id": "1079463541335620731"}],
+      "vrbo": "4965372",
+      "room_name": "Villa Batur"
+    },
+    {
+      "name": "Villa Catur",
+      "keywords": ["catur"],
+      "airbnb": [{"label": "1BR", "id": "1079483286444535251"}],
+      "vrbo": "4965374",
+      "room_name": "Villa Catur"
+    },
+    {
+      "name": "Villa Seraya A",
+      "keywords": ["seraya a"],
+      "airbnb": [
+        {"label": "1BR", "id": "1227828733375635628"},
+        {"label": "2BR", "id": "1079970284601543414"}
+      ],
+      "vrbo": "4965369",
+      "room_name": "Villa Seraya A"
+    },
+    {
+      "name": "Villa Seraya B",
+      "keywords": ["seraya b"],
+      "airbnb": [
+        {"label": "1BR", "id": "1227838659967685119"},
+        {"label": "2BR", "id": "1079978777789079643"}
+      ],
+      "vrbo": "4965370",
+      "room_name": "Villa Seraya B"
+    },
+    {
+      "name": "Villa Sanghyang",
+      "keywords": ["sanghyang", "sang hyang"],
+      "airbnb": [{"label": "4BR", "id": "1248889114634349908"}],
+      "vrbo": "4965375",
+      "room_name": "Villa Sanghyang"
+    }
+  ]
+}

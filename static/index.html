@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Pala Ubud · OTA Price Bot</title>
+<!-- UI language: English. The bot still understands questions in Indonesian or English. -->
+<style>
+  :root { --bg:#0f1115; --panel:#1a1d24; --border:#2a2e38; --text:#e8eaf0;
+          --muted:#8b90a0; --accent:#4f8cff; --user:#2b3a55; }
+  * { box-sizing:border-box; margin:0; }
+  body { background:var(--bg); color:var(--text);
+         font:15px/1.5 system-ui,-apple-system,sans-serif;
+         display:flex; flex-direction:column; height:100vh; }
+  header { padding:14px 20px; border-bottom:1px solid var(--border);
+           background:var(--panel); }
+  header h1 { font-size:16px; }
+  header p { color:var(--muted); font-size:13px; }
+  #chat { flex:1; overflow-y:auto; padding:20px; display:flex;
+          flex-direction:column; gap:12px; }
+  .msg { max-width:85%; padding:10px 14px; border-radius:12px;
+         white-space:pre-wrap; }
+  .user { background:var(--user); align-self:flex-end; }
+  .bot  { background:var(--panel); border:1px solid var(--border);
+          align-self:flex-start; max-width:100%; }
+  table { border-collapse:collapse; margin-top:8px; font-size:13.5px;
+          width:100%; }
+  th,td { border:1px solid var(--border); padding:6px 10px; text-align:left; }
+  th { background:#22262f; }
+  td.num { text-align:right; font-variant-numeric:tabular-nums; }
+  .err { color:#ff7b72; }
+  .ok  { color:#7ee787; }
+  a { color:var(--accent); text-decoration:none; }
+  .progress { color:var(--muted); font-size:13px; }
+  form { display:flex; gap:10px; padding:14px 20px; background:var(--panel);
+         border-top:1px solid var(--border); }
+  input { flex:1; padding:11px 14px; border-radius:10px; font-size:15px;
+          border:1px solid var(--border); background:var(--bg);
+          color:var(--text); outline:none; }
+  input:focus { border-color:var(--accent); }
+  button { padding:0 22px; border:none; border-radius:10px;
+           background:var(--accent); color:#fff; font-size:15px;
+           cursor:pointer; }
+  button:disabled { opacity:.5; cursor:default; }
+</style>
+</head>
+<body>
+<header>
+  <h1>The Pala Ubud · OTA Price Bot</h1>
+  <p>Example: "Hi Bot, send me the price list for Villa Batur from Dec 27 to 31 on all OTAs"</p>
+</header>
+
+<div id="chat">
+  <div class="msg bot">Hello! I can check The Pala Ubud villa rates on Airbnb, Booking.com, Expedia, and Vrbo.
+Just mention the villa name and dates, e.g. <b>"Villa Batur prices Dec 27 to 31 on all OTAs"</b>.</div>
+</div>
+
+<form id="form">
+  <input id="input" placeholder="Ask about prices..." autocomplete="off" autofocus>
+  <button id="send">Send</button>
+</form>
+
+<script>
+const chat = document.getElementById('chat');
+const form = document.getElementById('form');
+const input = document.getElementById('input');
+const send  = document.getElementById('send');
+
+function add(cls, html) {
+  const d = document.createElement('div');
+  d.className = 'msg ' + cls;
+  d.innerHTML = html;
+  chat.appendChild(d);
+  chat.scrollTop = chat.scrollHeight;
+  return d;
+}
+const esc = s => String(s ?? '').replace(/[&<>"]/g,
+  c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+function renderTable(rows) {
+  if (!rows.length) return '';
+  let h = '<table><tr><th>OTA</th><th>Listing</th><th>Per night</th><th>Total</th><th>Status</th></tr>';
+  for (const r of rows) {
+    const status = r.error
+      ? `<span class="err">${esc(r.error)}</span>`
+      : (r.available === false || /tidak|not|unavail|false/i.test(r.available ?? '')
+         ? '<span class="err">Unavailable</span>'
+         : '<span class="ok">OK</span>');
+    const fmt = v => v == null ? '–' : esc(r.currency ? r.currency + ' ' : '') + esc(v);
+    h += `<tr><td><a href="${esc(r.url)}" target="_blank">${esc(r.ota)}</a></td>` +
+         `<td>${esc(r.listing)}</td>` +
+         `<td class="num">${fmt(r.price_per_night)}</td>` +
+         `<td class="num">${fmt(r.price_total)}</td>` +
+         `<td>${status}</td></tr>`;
+    // Debug: tampilkan respons mentah jika harga tidak ketemu
+    if (r.raw) {
+      h += `<tr><td colspan="5"><details><summary style="cursor:pointer;color:var(--muted)">debug: raw response</summary><pre style="white-space:pre-wrap;font-size:11px;color:var(--muted)">${esc(r.raw)}</pre></details></td></tr>`;
+    }
+  }
+  return h + '</table>';
+}
+
+async function poll(jobId, el) {
+  while (true) {
+    await new Promise(r => setTimeout(r, 3000));
+    let job;
+    try {
+      job = await (await fetch('/api/job/' + jobId)).json();
+    } catch { continue; }
+    const prog = job.total
+      ? `<div class="progress">${job.done_count}/${job.total} listings done...</div>` : '';
+    el.innerHTML = esc(job.message) + (job.status === 'running' ? prog : '') +
+                   renderTable(job.rows || []);
+    chat.scrollTop = chat.scrollHeight;
+    if (job.status === 'done' || job.error) break;
+  }
+  send.disabled = false;
+}
+
+form.addEventListener('submit', async e => {
+  e.preventDefault();
+  const msg = input.value.trim();
+  if (!msg) return;
+  add('user', esc(msg));
+  input.value = '';
+  send.disabled = true;
+  const el = add('bot', 'Processing...');
+  try {
+    const res = await fetch('/api/chat', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({message: msg})
+    });
+    const data = await res.json();
+    if (data.error) { el.innerHTML = '<span class="err">' + esc(data.error) + '</span>'; send.disabled = false; return; }
+    poll(data.job_id, el);
+  } catch (err) {
+    el.innerHTML = '<span class="err">Failed to reach server: ' + esc(err) + '</span>';
+    send.disabled = false;
+  }
+});
+</script>
+</body>
+</html>
