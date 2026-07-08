@@ -3,7 +3,7 @@
 # lalu mengembalikan daftar "job scraping" (1 job = 1 halaman yang dicek).
 #
 # Catatan: Airbnb & Vrbo punya 1 URL per villa; Booking.com & Expedia
-# memakai 1 halaman properti untuk semua villa (workflow BrowserAct
+# memakai 1 halaman properti untuk semua villa (scraper
 # mencari nama villa di daftar kamar halaman itu).
 
 from settings import OTAS
@@ -20,6 +20,7 @@ def build_jobs(villas, otas, checkin, checkout, adults):
                     "wf": "airbnb",
                     "listing": f'{v["name"]} ({lst["label"]})',
                     "villa": v["name"],
+                    "property_id": lst["id"],
                     "url": (f'https://www.airbnb.com/rooms/{lst["id"]}'
                             f"?check_in={ci}&check_out={co}&adults={adults}"),
                 })
@@ -29,15 +30,18 @@ def build_jobs(villas, otas, checkin, checkout, adults):
                 "wf": "vrbo",
                 "listing": v["name"],
                 "villa": v["name"],
+                "property_id": v["vrbo"],
                 "url": (f'https://www.vrbo.com/{v["vrbo"]}'
                         f"?startDate={ci}&endDate={co}&adults={adults}"),
             })
         if "booking" in otas:
+            # Booking.com memakai nama kamar generik ("Two-Bedroom Villa"),
+            # bukan nama villa -> kirim booking_room agar AI menemukannya.
             jobs.append({
                 "ota": "Booking.com",
                 "wf": "booking",
                 "listing": v["name"],
-                "villa": v["name"],
+                "villa": v.get("booking_room", v["name"]),
                 "url": (f'{OTAS["booking_url"]}'
                         f"?checkin={ci}&checkout={co}&group_adults={adults}"),
             })

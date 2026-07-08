@@ -11,7 +11,6 @@ import os
 from flask import Flask, jsonify, request, send_from_directory
 
 import jobs
-from settings import API_KEY
 
 STATIC_DIR = os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "static")
@@ -44,6 +43,6 @@ def job_status(job_id):
 
 if __name__ == "__main__":
     print("OTA Price Bot backend → http://localhost:8000")
-    if not API_KEY:
-        print("WARNING: BROWSERACT_API_KEY is not set!")
+    if not os.getenv("APIFY_TOKEN"):
+        print("WARNING: APIFY_TOKEN is not set!")
     app.run(host="0.0.0.0", port=8000, debug=False)

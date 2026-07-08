@@ -9,15 +9,17 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
-import browseract
+import cache
+import fx
+import providers
 from nlu import parse_message
-from settings import BROWSERACT, DEFAULTS
+from settings import CONFIG, DEFAULTS
 from urls import build_jobs
 
 JOBS = {}  # job_id -> {"status", "rows", "message", "total", "done_count"}
-# Paralelisme dibatasi sesuai kuota "running tasks" paket BrowserAct Anda
+# Paralelisme run Apify (free plan Apify umumnya mengizinkan hingga 25 run)
 EXECUTOR = ThreadPoolExecutor(
-    max_workers=BROWSERACT.get("max_concurrent_tasks", 1))
+    max_workers=CONFIG.get("apify", {}).get("max_concurrent_runs", 8))
 
 
 def start_chat_job(message: str) -> str:
@@ -41,6 +43,9 @@ def _process(job_id: str, message: str):
 
     checkin, checkout = parsed["checkin"], parsed["checkout"]
     nights = (checkout - checkin).days
+    # "refresh"/"terbaru" di pesan = abaikan cache, scrape ulang
+    force_refresh = any(k in message.lower()
+                        for k in ("refresh", "terbaru", "ulang"))
     scrape_jobs = build_jobs(parsed["villas"], parsed["otas"],
                              checkin, checkout, DEFAULTS["adults"])
 
@@ -52,25 +57,39 @@ def _process(job_id: str, message: str):
 
     rows, lock = [], threading.Lock()
 
-    def _to_number(v):
-        """'18,250,854' / 'IDR 18.250.854' / 1800.5 -> float, selain itu None."""
-        if isinstance(v, (int, float)):
-            return float(v)
-        if isinstance(v, str):
-            digits = re.sub(r"[^\d.]", "", v.replace(",", ""))
-            try:
-                return float(digits) if digits else None
-            except ValueError:
-                return None
-        return None
+    from apify_api import _to_number  # parser angka multi-format (AS/ID/EU)
 
     def worker(j):
-        result = browseract.run_and_wait(j, checkin, checkout)
+        # 1. Cek cache dulu (kecuali diminta refresh) -> jawaban instan
+        result = None
+        from_cache = False
+        if not force_refresh:
+            cached = cache.get(j["ota"], j["listing"], checkin, checkout)
+            if cached:
+                result, from_cache = cached, True
+        # 2. Tidak ada di cache -> ambil dari provider OTA tsb (Apify)
+        if result is None:
+            result = providers.fetch(j, checkin, checkout)
         # OTA sering hanya menampilkan total -> hitung per malam dari total
         if result.get("price_per_night") in (None, "") and nights > 0:
             total = _to_number(result.get("price_total"))
             if total:
                 result["price_per_night"] = round(total / nights)
+
+        # Samakan mata uang dgn tampilan (mis. hasil Airbnb USD -> IDR)
+        target = DEFAULTS.get("currency", "IDR").upper()
+        cur = (result.get("currency") or "").upper()
+        if cur == "USD" and cur != target and not result.get("cached_at"):
+            rate = fx.usd_to(target)
+            if rate:
+                for k in ("price_per_night", "price_total"):
+                    v = _to_number(result.get(k))
+                    if v is not None:
+                        result[k] = round(v * rate)
+                result["currency"] = target
+                extra = f"converted from USD @ {round(rate):,}"
+                result["notes"] = (f"{result['notes']}; {extra}"
+                                   if result.get("notes") else extra)
         row = {
             "ota": j["ota"], "listing": j["listing"], "url": j["url"],
             "currency": result.get("currency", ""),
@@ -79,7 +98,13 @@ def _process(job_id: str, message: str):
             "available": result.get("available"),
             "error": result.get("error"),
             "raw": result.get("raw"),
+            "cached_at": result.get("cached_at"),
+            "cache_age_days": result.get("cache_age_days"),
         }
+        # 3. Simpan hasil scrape yang sukses & berisi harga ke cache
+        if (not from_cache and not row["error"]
+                and row["price_total"] is not None):
+            cache.put(j["ota"], j["listing"], checkin, checkout, row)
         with lock:
             rows.append(row)
             JOBS[job_id]["done_count"] += 1

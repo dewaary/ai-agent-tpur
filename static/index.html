@@ -77,24 +77,45 @@ function add(cls, html) {
 const esc = s => String(s ?? '').replace(/[&<>"]/g,
   c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
+// Access key (untuk instalasi yang di-hosting; kosongkan saat dev lokal)
+let accessKey = localStorage.getItem('accessKey') || '';
+async function api(path, opts = {}) {
+  opts.headers = Object.assign({}, opts.headers,
+    accessKey ? {'X-Access-Key': accessKey} : {});
+  let res = await fetch(path, opts);
+  if (res.status === 401) {
+    accessKey = prompt('Enter access key:') || '';
+    localStorage.setItem('accessKey', accessKey);
+    opts.headers['X-Access-Key'] = accessKey;
+    res = await fetch(path, opts);
+  }
+  return res;
+}
+
 function renderTable(rows) {
   if (!rows.length) return '';
-  let h = '<table><tr><th>OTA</th><th>Listing</th><th>Per night</th><th>Total</th><th>Status</th></tr>';
+  let h = '<table><tr><th>OTA</th><th>Listing</th><th>Per night</th><th>Status</th></tr>';
   for (const r of rows) {
+    const cacheTag = r.cached_at
+      ? ` <span style="color:var(--muted)">(cached ${r.cache_age_days}d ago)</span>` : '';
     const status = r.error
       ? `<span class="err">${esc(r.error)}</span>`
       : (r.available === false || /tidak|not|unavail|false/i.test(r.available ?? '')
-         ? '<span class="err">Unavailable</span>'
-         : '<span class="ok">OK</span>');
-    const fmt = v => v == null ? '–' : esc(r.currency ? r.currency + ' ' : '') + esc(v);
+         ? '<span class="err">Unavailable</span>' + cacheTag
+         : '<span class="ok">OK</span>' + cacheTag);
+    const fmt = v => {
+      if (v == null) return '–';
+      const n = Number(String(v).replace(/[^\d.]/g, ''));
+      const shown = isNaN(n) ? String(v) : n.toLocaleString('id-ID');
+      return esc(r.currency ? r.currency + ' ' : '') + esc(shown);
+    };
     h += `<tr><td><a href="${esc(r.url)}" target="_blank">${esc(r.ota)}</a></td>` +
          `<td>${esc(r.listing)}</td>` +
          `<td class="num">${fmt(r.price_per_night)}</td>` +
-         `<td class="num">${fmt(r.price_total)}</td>` +
          `<td>${status}</td></tr>`;
     // Debug: tampilkan respons mentah jika harga tidak ketemu
     if (r.raw) {
-      h += `<tr><td colspan="5"><details><summary style="cursor:pointer;color:var(--muted)">debug: raw response</summary><pre style="white-space:pre-wrap;font-size:11px;color:var(--muted)">${esc(r.raw)}</pre></details></td></tr>`;
+      h += `<tr><td colspan="4"><details><summary style="cursor:pointer;color:var(--muted)">debug: raw response</summary><pre style="white-space:pre-wrap;font-size:11px;color:var(--muted)">${esc(r.raw)}</pre></details></td></tr>`;
     }
   }
   return h + '</table>';
@@ -105,7 +126,7 @@ async function poll(jobId, el) {
     await new Promise(r => setTimeout(r, 3000));
     let job;
     try {
-      job = await (await fetch('/api/job/' + jobId)).json();
+      job = await (await api('/api/job/' + jobId)).json();
     } catch { continue; }
     const prog = job.total
       ? `<div class="progress">${job.done_count}/${job.total} listings done...</div>` : '';
@@ -126,7 +147,7 @@ form.addEventListener('submit', async e => {
   send.disabled = true;
   const el = add('bot', 'Processing...');
   try {
-    const res = await fetch('/api/chat', {
+    const res = await api('/api/chat', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({message: msg})
